@@ -61,6 +61,26 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
           exit-code: '0'
+       
+      # Login to Docker Hub
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Tag Docker image
+      - name: Tag Docker Image
+        run: |
+          docker tag devsecops-task-manager:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
+          docker tag devsecops-task-manager:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:latest
+
+      # Push Docker image
+      - name: Push Docker Image to Docker Hub
+        run: |
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:latest
+
 
       # 8. Confirm successful pipeline
       - name: Pipeline Success
