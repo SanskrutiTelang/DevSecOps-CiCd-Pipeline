@@ -47,14 +47,13 @@ jobs:
           docker build -t devsecops-task-manager:${{ github.sha }} .
 
       # 7. Scan Docker image using Trivy
-      - name: Trivy Container Security Scan
-        uses: aquasecurity/trivy-action@0.36.0
+      - name: Run Trivy Security Scan
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: devsecops-task-manager:${{ github.sha }}
           format: table
           vuln-type: os,library
           severity: HIGH,CRITICAL
-          ignore-unfixed: true
           exit-code: '0'
 
       # 8. Confirm successful pipeline
