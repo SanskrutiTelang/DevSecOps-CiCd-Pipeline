@@ -21,6 +21,12 @@ jobs:
       # 1. Download repository code
       - name: Checkout Source Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Sonarqube Code Analysis
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       # 2. Setup Node.js
       - name: Setup Node.js
