@@ -1,0 +1,62 @@
+
+name: DevSecOps CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-scan:
+    name: Build, Test and Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Download repository code
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 3. Install dependencies
+      - name: Install Dependencies
+        run: npm ci
+
+      # 4. Run automated tests
+      - name: Run Application Tests
+        run: npm test
+
+      # 5. Dependency vulnerability scanning
+      - name: Dependency Security Audit
+        run: npm audit --omit=dev --audit-level=critical
+
+      # 6. Build Docker image
+      - name: Build Docker Image
+        run: |
+          docker build -t devsecops-task-manager:${{ github.sha }} .
+
+      # 7. Scan Docker image using Trivy
+      - name: Trivy Container Security Scan
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          image-ref: devsecops-task-manager:${{ github.sha }}
+          format: table
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '0'
+
+      # 8. Confirm successful pipeline
+      - name: Pipeline Success
+        run: echo "Build, tests and security scans completed successfully."
