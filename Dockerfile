@@ -5,7 +5,9 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev \
+    && npm install --global tar@8.0.0 \
+    && npm cache clean --force
 
 COPY src ./src
 
@@ -17,3 +19,4 @@ EXPOSE 5000
 USER node
 
 CMD ["npm", "start"]
+
