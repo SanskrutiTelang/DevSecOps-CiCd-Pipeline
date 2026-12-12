@@ -81,6 +81,16 @@ jobs:
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:latest
 
+      
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-south-1
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
 
       # 8. Confirm successful pipeline
       - name: Pipeline Success
