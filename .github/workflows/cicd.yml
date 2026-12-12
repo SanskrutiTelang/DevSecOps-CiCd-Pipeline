@@ -69,7 +69,52 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, devsecops, ec2]
 
+
+    
+  deploy-ec2:
+    name: Deploy Application to EC2
+    needs: build-test-scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+
     steps:
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull Latest Application Image
+        run: |
+          docker pull ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
+
+      - name: Deploy Application
+        shell: bash
+        run: |
+          IMAGE="${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}"
+
+          docker inspect devsecops-app \
+            --format '{{range .Config.Env}}{{println .}}{{end}}' \
+            > /tmp/devsecops-app.env
+
+          docker stop devsecops-app || true
+          docker rm devsecops-app || true
+
+          docker run -d \
+            --name devsecops-app \
+            --restart unless-stopped \
+            --env-file /tmp/devsecops-app.env \
+            -p 5000:5000 \
+            "$IMAGE"
+
+          rm -f /tmp/devsecops-app.env
+
+      - name: Verify Application Health
+        run: |
+          sleep 10
+          docker exec devsecops-app node -e "fetch('http://localhost:5000/health').then(r=>{console.log('HTTP',r.status);process.exit(r.ok?0:1)}).catch(e=>{console.error(e);process.exit(1)})"
+
+    
       - name: Deploy on EC2
         env:
           IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
