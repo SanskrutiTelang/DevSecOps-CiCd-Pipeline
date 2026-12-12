@@ -1,97 +1,140 @@
 
-name: DevSecOps CI Pipeline
+name: DevSecOps CI-CD Pipeline
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   build-test-scan:
-    name: Build, Test and Security Scan
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Download repository code
-      - name: Checkout Source Code
+      - name: Checkout Code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Sonarqube Code Analysis
-        uses: SonarSource/sonarqube-scan-action@v8.5.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
-      # 3. Install dependencies
       - name: Install Dependencies
         run: npm ci
 
-      # 4. Run automated tests
-      - name: Run Application Tests
+      - name: SonarQube Analysis
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Run Tests
         run: npm test
 
-      # 5. Dependency vulnerability scanning
-      - name: Dependency Security Audit
+      - name: npm Audit
         run: npm audit --omit=dev --audit-level=critical
 
-      # 6. Build Docker image
       - name: Build Docker Image
-        run: |
-          docker build -t devsecops-task-manager:${{ github.sha }} .
+        run: docker build -t devsecops-task-manager:${{ github.sha }} .
 
-      # 7. Scan Docker image using Trivy
-      - name: Run Trivy Security Scan
+      - name: Trivy Scan
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: devsecops-task-manager:${{ github.sha }}
           format: table
           vuln-type: os,library
           severity: HIGH,CRITICAL
-          exit-code: '0'
-       
-      # Login to Docker Hub
-      - name: Login to Docker Hub
+          exit-code: '1'
+
+      - name: Docker Hub Login
+        if: github.event_name == 'push'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Tag Docker image
-      - name: Tag Docker Image
+      - name: Push Docker Image
+        if: github.event_name == 'push'
         run: |
-          docker tag devsecops-task-manager:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
-          docker tag devsecops-task-manager:${{ github.sha }} ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:latest
-
-      # Push Docker image
-      - name: Push Docker Image to Docker Hub
-        run: |
+          docker tag devsecops-task-manager:${{ github.sha }} \
+            ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
           docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
-          docker push ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:latest
 
-      
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ap-south-1
+  deploy:
+    needs: build-test-scan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, devsecops, ec2]
 
-      - name: Verify AWS Identity
-        run: aws sts get-caller-identity
+    steps:
+      - name: Deploy on EC2
+        env:
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/devsecops-task-manager:${{ github.sha }}
+          DOCKER_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
 
-      # 8. Confirm successful pipeline
-      - name: Pipeline Success
-        run: echo "Build, tests and security scans completed successfully."
+          OLD_IMAGE=$(docker inspect devsecops-app --format='{{.Config.Image}}')
+          OLD_PORT=$(docker port devsecops-app 5000/tcp | head -n 1)
+
+          cleanup() {
+            docker rm -f devsecops-app-candidate 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          echo "$DOCKER_TOKEN" | docker login -u "$DOCKER_USER" --password-stdin
+          docker pull "$IMAGE"
+
+          docker run -d \
+            --name devsecops-app-candidate \
+            -p 8080:5000 \
+            --restart unless-stopped \
+            "$IMAGE"
+
+          HEALTHY=0
+          for i in $(seq 1 12); do
+            if curl -fsS http://localhost:8080/health; then
+              HEALTHY=1
+              break
+            fi
+            sleep 5
+          done
+
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "Candidate health check failed"
+            exit 1
+          fi
+
+          docker rename devsecops-app devsecops-app-previous
+          docker stop devsecops-app-candidate
+          docker rm devsecops-app-candidate
+
+          docker run -d \
+            --name devsecops-app \
+            -p 80:5000 \
+            --restart unless-stopped \
+            "$IMAGE"
+
+          HEALTHY=0
+          for i in $(seq 1 12); do
+            if curl -fsS http://localhost/health; then
+              HEALTHY=1
+              break
+            fi
+            sleep 5
+          done
+
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "New deployment failed. Rolling back."
+            docker rm -f devsecops-app
+            docker rename devsecops-app-previous devsecops-app
+            docker start devsecops-app
+            exit 1
+          fi
+
+          docker rm devsecops-app-previous
+          echo "Deployment successful"
