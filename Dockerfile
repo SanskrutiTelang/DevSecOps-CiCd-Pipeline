@@ -4,9 +4,10 @@ FROM node:22-alpine
 WORKDIR /app
 
 # Update npm's internal tar dependency
-RUN npm install --global npm@latest \
-    && npm install --prefix /usr/local/lib/node_modules/npm tar@8.0.2 --no-save --package-lock=false --ignore-scripts \
-    && node -p "require('/usr/local/lib/node_modules/npm/node_modules/tar/package.json').version"
+RUN RUN npm install -g npm@latest \
+    && cd /usr/local/lib/node_modules/npm \
+    && npm install tar@8.0.0 --no-save --package-lock=false --ignore-scripts \
+    && node -p "require('./node_modules/tar/package.json').version"
 
 COPY package*.json ./
 
