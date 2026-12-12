@@ -1,0 +1,35 @@
+
+name: Self Hosted Runner Test
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  runner-test:
+    name: Verify EC2 Runner
+    runs-on: [self-hosted, Linux, X64, devsecops, ec2]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verify Runner User
+        run: |
+          whoami
+          hostname
+          pwd
+
+      - name: Verify Docker
+        run: |
+          docker --version
+          docker ps
+
+      - name: Verify Existing Application
+        run: |
+          docker inspect devsecops-app \
+            --format='Container: {{.Name}} | Status: {{.State.Status}}'
